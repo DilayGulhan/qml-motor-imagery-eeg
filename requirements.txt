@@ -1,0 +1,15 @@
+mne
+scipy
+pyriemann
+scikit-learn
+qiskit
+qiskit-machine-learning
+qiskit-ibm-runtime
+qiskit-aer
+python-dateutil<3
+kagglehub
+python-dotenv
+pylatexenc
+matplotlib
+pandas
+numpy
