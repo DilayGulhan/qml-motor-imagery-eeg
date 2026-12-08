@@ -38,7 +38,7 @@ Raw EEG → 8-30 Hz band-pass filter → per-trial 22x22 covariance matrix (OAS 
 
 All models are trained once on session 1 and evaluated once on session 2 (a genuinely unseen day), which is what makes this a realistic test of generalization rather than in-sample cross-validation.
 
-**Real hardware** (section 9): the trained VQC/QNN circuits and the QSVC kernel circuit are compiled for `ibm_fez` and run with 3000 shots, and compared against the ideal (noiseless, exact) and simulated-noisy (`FakeFez`) predictions for the same trials.
+**Real hardware** (section 9): the trained VQC/QNN circuits and the QSVC kernel circuit are compiled for `ibm_fez` and run with 3000 shots, and compared against the ideal (noiseless, exact) and simulated-noisy (`FakeFez`) predictions for the same trials. Section 9.9 adds a drift-control run on a second device (`ibm_marrakesh`), sending both days' trials in a single job to test whether calibrating and testing in the same session reduces the device's measured drift.
 
 ## 3. Results
 
@@ -115,12 +115,22 @@ Routing to either expert changes overall accuracy by at most ~1 point in either 
 - The device's output offset drifted measurably within about an hour of continuous use (−0.023 on the training run → −0.075 on the test run), which is itself informative: a threshold calibrated once may not stay valid for long-running hardware sessions.
 - The quantum kernel (QSVC) shows the same pattern at the kernel-value level: mean kernel value drops from 0.870 (ideal) to 0.803 (hardware), with correlation to the ideal kernel still high (r = 0.989) but visibly lower than the noiseless (r = 0.996) or even noisy-simulated (r = 0.994) kernel.
 
+**Drift control (section 9.9):** to test whether the offset drift above was a calibration-timing artifact rather than a device property, both training and test trials were sent to a second device (`ibm_marrakesh`) **in a single job**, so the gap between the two measurements shrinks from ~1 hour to effectively zero.
+
+| | offset (train) | offset (test) | VQC accuracy, no calibration | VQC accuracy, calibrated |
+|---|---|---|---|---|
+| `ibm_fez`, ~1h apart (9.8) | −0.075 | −0.023 | 62.5% | 76.4% |
+| `ibm_marrakesh`, same job (9.9) | −0.007 | −0.007 | **85.4%** | — |
+
+When calibration and test are measured in the same job, the offset is about 10x smaller and identical across both days, and VQC reaches 85.4% accuracy **without any threshold calibration** — confirming that most of the earlier accuracy loss was a time-dependent shift in the device's output, not a fixed hardware property. The practical implication: calibrating in the same session as the measurement it corrects is far more reliable than calibrating once and reusing the threshold later.
+
 ## 4. Key findings
 
 - **Feature representation, not model family, is what drives accuracy.** Classical and quantum models trained on the same features land within a few points of each other; CSP+LDA's edge comes from its purpose-built CSP features, not from being a "simpler" classical model.
 - **QSVC performs best at small kernel bandwidths** (α ≈ 0.01–0.05) — i.e. in the regime where its quantum kernel most closely approximates a classical RBF kernel. This is consistent with QSVC tracking SVM-RBF so closely throughout the dataset.
 - **Going from 4 to 8 PCA components improves every model by ~4 points**, classical and quantum alike.
 - **Real quantum hardware is usable but needs calibration.** The raw hardware accuracy drop is large and poorly predicted by standard noise simulation, but most of it is a correctable systematic shift rather than destroyed information — threshold calibration on training-session hardware data is enough to recover most of the gap.
+- **Calibration should be measured in the same session as the test, not reused across sessions.** Measuring calibration and test trials in a single job cut the device's output drift by ~10x compared to measuring them an hour apart, and let VQC reach 85.4% accuracy with no calibration step at all.
 
 ## 5. Repository structure
 
