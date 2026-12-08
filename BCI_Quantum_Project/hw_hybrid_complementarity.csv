@@ -1,0 +1,16 @@
+subject,expert,uncertain_trials,expert_fixes_router,expert_breaks_router,both_wrong,net_gain
+1,"QNN ibm_fez 7 Dec, threshold 0",40,7,10,7,-3
+1,QNN ideal,40,3,5,11,-2
+1,SVM (classical),40,6,4,8,2
+1,"VQC ibm_fez 7 Dec, calibrated (1 h)",40,11,11,3,0
+1,"VQC ibm_fez 7 Dec, threshold 0",40,11,11,3,0
+1,"VQC ibm_fez 8 Dec, calibrated",40,9,10,5,-1
+1,"VQC ibm_fez 8 Dec, threshold 0",40,11,9,3,2
+1,VQC ideal,40,7,7,7,0
+8,"QNN ibm_fez 8 Dec, calibrated",26,1,10,2,-9
+8,"QNN ibm_fez 8 Dec, threshold 0",26,0,9,3,-9
+8,QNN ideal,26,1,11,2,-10
+8,SVM (classical),26,1,1,2,0
+8,"VQC ibm_fez 8 Dec, calibrated",26,1,8,2,-7
+8,"VQC ibm_fez 8 Dec, threshold 0",26,0,10,3,-10
+8,VQC ideal,26,1,8,2,-7
