@@ -40,7 +40,7 @@ All models are trained once on session 1 and evaluated once on session 2 (a genu
 
 **Real hardware** (section 9): the trained VQC/QNN circuits and the QSVC kernel circuit are compiled for `ibm_fez` and run with 3000 shots, and compared against the ideal (noiseless, exact) and simulated-noisy (`FakeFez`) predictions for the same trials. Section 9.9 adds a drift-control run on a second device (`ibm_marrakesh`), sending both days' trials in a single job to test whether calibrating and testing in the same session reduces the device's measured drift. Section 9.10 repeats the real-hardware VQC/QNN run on a second subject to check whether the first subject's results generalize, and section 9.11 inspects which physical qubits the transpiler actually assigned to each hardware job, to separate "the device drifted over time" from "the device used different qubits this time."
 
-**Hybrid routing with real hardware** (section 10): the classical router from section 7 is combined with VQC/QNN, but this time using their *actual measured hardware outputs* (not simulation) as the quantum expert's decision on the trials the router is least confident about. A parallel run with a classical SVM expert checks whether any benefit from the quantum expert is quantum-specific or just "a different model disagrees on different trials."
+**Hybrid routing with real hardware** (section 10): the classical router from section 7 is combined with VQC/QNN, but this time using their *actual measured hardware outputs* (not simulation) as the quantum expert's decision on the trials the router is least confident about. A parallel run with a classical SVM expert checks whether any benefit from the quantum expert is quantum-specific or just "a different model disagrees on different trials." Section 10.4 repeats this with a QSVC expert instead, but since a full QSVC kernel would need one hardware circuit per support vector per test trial, it only measures the kernel values needed for the router's uncertain trials — keeping the QPU budget comparable to VQC/QNN.
 
 ## 3. Results
 
@@ -155,6 +155,23 @@ Section 7's router + expert design is repeated here, but the "expert" decision f
 - **This complementarity is not quantum-specific:** repeating the same analysis with a classical SVM expert (section 10.3) gets the same net gain as the hardware VQC for subject 1 (+2 trials) while disagreeing with the router on half as many trials, and is close to neutral for subject 8 — the pattern is "a different model is occasionally right where the router is wrong," not something unique to quantum models.
 - **Practical upside:** since only 18–28% of trials were routed to the quantum expert, a deployed version of this system would send that much less to the QPU — a 4–5x reduction in hardware usage compared to running every trial on the device.
 
+### 3.8 QSVC as a real-hardware hybrid expert (subject 1)
+
+Section 10.4 repeats the same hybrid-routing experiment with QSVC as the expert instead of VQC/QNN. QSVC is trained on the ideal kernel exactly as in section 5.3 (C = 10, 92.4% accuracy, 53 support vectors); only the kernel values needed for the router's 40 uncertain trials (40 × 53 support-vector pairs + 30 calibration pairs, 395 shots, 228 QPU-seconds) are measured on `ibm_fez`:
+
+| Expert | Hybrid accuracy | On uncertain trials | Net trials fixed − broken |
+|---|---|---|---|
+| Router alone | 90.3% | 65.0% | — |
+| QSVC, ideal kernel | **92.4%** | 72.5% | **+3** |
+| QSVC, FakeFez (simulated noise) | 88.2–89.6% | 57.5–62.5% | −3 to −1 |
+| QSVC, `ibm_fez` (raw or corrected kernel) | **84.7%** | 45.0% | **−8** |
+
+![Hybrid routing with the QSVC expert: ideal, FakeFez and ibm_fez](BCI_Quantum_Project/report/figures/fig6_qsvc_expert_hardware.png)
+
+- **In simulation, QSVC is the best expert tried** — net +3 trials, ahead of the classical SVM expert's +2 (section 3.7) and VQC/QNN's 0 to +2. But it is also the one that transfers worst to real hardware: the measured kernel values drop from a mean of 0.980 (ideal) to 0.891, and even after a linear bias correction (→ 0.975) their correlation with the ideal kernel is only r = 0.73 — markedly worse than the r = 0.989 seen for the full kernel in section 9.7b.
+- **The likely cause is the small kernel bandwidth itself:** at α = 0.05 (the bandwidth that makes QSVC strongest in simulation — see "Key findings" below) the pairwise kernel values for this test set cluster close to 1, so the small differences between them that drive the SVM's decision are easily swamped by hardware noise. Correcting the mean offset did not change a single prediction.
+- **Net effect on hardware: worse than doing nothing.** The hybrid system drops to 84.7% (below the 90.3% router-alone baseline), the worst outcome of any real-hardware expert tested in section 10 (compare VQC/QNN's net 0 to +2 in section 3.7) — the same hybrid design that contained VQC's hardware failure does not contain QSVC's.
+
 ## 4. Key findings
 
 - **Feature representation, not model family, is what drives accuracy.** Classical and quantum models trained on the same features land within a few points of each other; CSP+LDA's edge comes from its purpose-built CSP features, not from being a "simpler" classical model.
@@ -163,7 +180,7 @@ Section 7's router + expert design is repeated here, but the "expert" decision f
 - **Real quantum hardware is usable but needs calibration.** The raw hardware accuracy drop is large and poorly predicted by standard noise simulation, but most of it is a correctable systematic shift rather than destroyed information — threshold calibration on training-session hardware data is enough to recover most of the gap.
 - **Calibration should be measured in the same session as the test, not reused across sessions.** Measuring calibration and test trials in a single job cut the device's output drift by ~10x compared to measuring them an hour apart, and let VQC reach 85.4% accuracy with no calibration step at all.
 - **A second subject confirms the first was mostly a drift story, not a hardware-reliability story.** Caught at a point when the device wasn't drifting, the same circuits lost only 3–5 points to hardware noise — an order of magnitude less than the worst-case run.
-- **A hybrid classical-router + quantum-expert design limits (but doesn't eliminate) the cost of hardware noise.** Routing only the router's least-confident trials to the quantum expert kept overall accuracy at the router's own level even on the day VQC alone collapsed to 62.5% — but the quantum expert never beat the classical router outright, and a classical expert reproduces the same effect, so the benefit is "being selective about when to trust the expert," not anything quantum-specific.
+- **A hybrid classical-router + quantum-expert design limits (but doesn't eliminate) the cost of hardware noise — and the effect is not guaranteed.** Routing only the router's least-confident trials to the quantum expert kept overall accuracy at the router's own level even on the day VQC alone collapsed to 62.5% — but the quantum expert never beat the classical router outright, and a classical expert reproduces the same effect, so the benefit is "being selective about when to trust the expert," not anything quantum-specific. It also isn't automatic: QSVC, the strongest expert in simulation (net +3 trials, section 3.8), was the worst on real hardware (net −8) because its small kernel bandwidth makes it more sensitive to noise, not less.
 - **The transpiler's choice of physical qubits is itself a reproducibility variable.** Repeating the same circuit later, or on a different subject, can land on different physical qubits depending on the device's calibration at submission time — worth fixing explicitly (pinning the layout) in any follow-up hardware experiment.
 
 ## 5. Repository structure
@@ -181,7 +198,7 @@ requirements.txt
 - Google Colab is recommended.
 - The dataset is downloaded from Kaggle (`prashastham/bci-competition-iv-dataset-2a`) via `KAGGLE_API_TOKEN`, stored in Colab Secrets — it is not included in this repo.
 - Section 9 (real IBM hardware) additionally needs `IBM_QUANTUM_TOKEN` and `IBM_QUANTUM_CRN` in Colab Secrets, and requires setting `RUN_HARDWARE = True` (off by default) to avoid spending QPU time by accident. Section 9.11 (checking which physical qubits each hardware job used) needs a second secret, `IBM_QUANTUM_CRN_2`, since the hardware jobs it inspects were split across two IBM Quantum instances.
-- Sections 6.2, 6.5, 7.2, and the real-hardware cells in section 9 contain long-running steps or send paid QPU jobs; their results are already saved under `BCI_Quantum_Project/`, and the hardware cells additionally refuse to re-run (via an `assert not os.path.exists(...)` guard) if their output file already exists, so a saved run is never accidentally repeated or overwritten. Section 10 (hybrid routing with real-hardware experts) reads these saved hardware results and sends no new QPU jobs itself.
+- Sections 6.2, 6.5, 7.2, and the real-hardware cells in sections 9 and 10.4b contain long-running steps or send paid QPU jobs; their results are already saved under `BCI_Quantum_Project/`, and the hardware cells additionally refuse to re-run (via an `assert not os.path.exists(...)` guard) if their output file already exists, so a saved run is never accidentally repeated or overwritten. Section 10.1–10.3 (hybrid routing with the VQC/QNN real-hardware experts) reads these saved hardware results and sends no new QPU jobs itself; section 10.4 (the QSVC expert) sends one additional hardware job to measure the kernel values its hybrid decision needs.
 
 ## 7. Dataset license note
 
